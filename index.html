@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>皮尔逊相关系数交互演示</title>
+    
+    <!-- 引入 Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- 配置 Tailwind 支持暗黑模式 (基于 class) -->
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    colors: {
+                        brand: {
+                            500: '#3b82f6', // Blue 500
+                            600: '#2563eb', // Blue 600
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <!-- 引入 Chart.js 用于绘制散点图 -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    
+    <!-- 引入 KaTeX 用于渲染数学公式 -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/katex.min.css">
+    <script src="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/katex.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/contrib/auto-render.min.js"></script>
+    <script>
+        document.addEventListener("DOMContentLoaded", function() {
+            renderMathInElement(document.body, {
+                delimiters: [
+                    {left: '$$', right: '$$', display: true},
+                    {left: '$', right: '$', display: false}
+                ]
+            });
+        });
+    </script>
+
+    <!-- 引入 Lucide 图标 -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+</head>
+<body class="bg-gray-50 text-gray-800 dark:bg-gray-900 dark:text-gray-200 transition-colors duration-300 min-h-screen">
+
+    <!-- 导航栏 -->
+    <nav class="bg-white dark:bg-gray-800 shadow-sm transition-colors duration-300 sticky top-0 z-10">
+        <div class="max-w-5xl mx-auto px-4 py-4 flex justify-between items-center">
+            <div class="flex items-center space-x-2">
+                <i data-lucide="line-chart" class="text-brand-500 w-6 h-6"></i>
+                <h1 class="text-xl font-bold">皮尔逊相关系数 (Pearson's r)</h1>
+            </div>
+            <button id="theme-toggle" class="p-2 rounded-full hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors focus:outline-none focus:ring-2 focus:ring-brand-500">
+                <!-- 图标由 JS 动态切换 -->
+                <i id="theme-icon" data-lucide="moon" class="w-5 h-5 text-gray-600 dark:text-gray-300"></i>
+            </button>
+        </div>
+    </nav>
+
+    <!-- 主体内容 -->
+    <main class="max-w-5xl mx-auto px-4 py-8 space-y-8">
+        
+        <!-- 欢迎卡片 -->
+        <div class="bg-white dark:bg-gray-800 rounded-2xl shadow-md p-6 transition-colors duration-300 border-l-4 border-brand-500">
+            <h2 class="text-2xl font-semibold mb-2">什么是皮尔逊相关系数？</h2>
+            <p class="text-gray-600 dark:text-gray-300 leading-relaxed">
+                本页面提供了一个可交互的演示。皮尔逊积差相关系数（通常简称为 $r$）用来衡量两个连续变量之间<strong>线性相关</strong>的程度。
+                它的取值范围在 <strong>-1 到 1</strong> 之间。你可以拖动下面的滑块，看看散点图会发生什么变化！
+            </p>
+        </div>
+
+        <!-- 交互演示区 -->
+        <div class="bg-white dark:bg-gray-800 rounded-2xl shadow-md p-6 transition-colors duration-300">
+            <h3 class="text-xl font-semibold mb-6 flex items-center">
+                <i data-lucide="sliders-horizontal" class="w-5 h-5 mr-2 text-brand-500"></i>
+                交互演示：改变相关系数
+            </h3>
+            
+            <div class="flex flex-col md:flex-row gap-8 items-center">
+                <!-- 控制面板 -->
+                <div class="w-full md:w-1/3 space-y-6">
+                    <div>
+                        <label for="r-slider" class="block text-sm font-medium mb-2">
+                            设定相关系数 (r): <span id="r-value" class="text-lg font-bold text-brand-500">0.00</span>
+                        </label>
+                        <input type="range" id="r-slider" min="-1" max="1" step="0.01" value="0" 
+                            class="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer dark:bg-gray-700 accent-brand-500">
+                        <div class="flex justify-between text-xs text-gray-500 mt-2">
+                            <span>-1 (完全负相关)</span>
+                            <span>0 (无相关)</span>
+                            <span>1 (完全正相关)</span>
+                        </div>
+                    </div>
+
+                    <div class="p-4 bg-gray-50 dark:bg-gray-700 rounded-lg">
+                        <h4 class="font-medium mb-1">当前状态解读：</h4>
+                        <p id="interpretation" class="text-brand-600 dark:text-brand-400 font-semibold text-lg">
+                            零相关 (散乱分布)
+                        </p>
+                        <p id="interpretation-desc" class="text-sm text-gray-600 dark:text-gray-300 mt-2">
+                            两个变量之间没有明显的线性规律。一个变量的变化不能预测另一个变量。
+                        </p>
+                    </div>
+                </div>
+
+                <!-- 图表区 -->
+                <div class="w-full md:w-2/3 h-80 relative">
+                    <canvas id="scatterChart"></canvas>
+                </div>
+            </div>
+        </div>
+
+        <!-- 理论知识区 -->
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-8">
+            <!-- 公式卡片 -->
+            <div class="bg-white dark:bg-gray-800 rounded-2xl shadow-md p-6 transition-colors duration-300">
+                <h3 class="text-xl font-semibold mb-4 flex items-center">
+                    <i data-lucide="sigma" class="w-5 h-5 mr-2 text-brand-500"></i>
+                    计算公式
+                </h3>
+                <p class="text-sm text-gray-600 dark:text-gray-300 mb-4">
+                    皮尔逊相关系数的样本公式如下。它计算的是两个变量的协方差除以它们各自标准差的乘积：
+                </p>
+                <div class="overflow-x-auto p-4 bg-gray-50 dark:bg-gray-700 rounded-lg text-center">
+                    <!-- KaTeX 会自动渲染这里的公式 -->
+                    $$r = \frac{\sum (X_i - \bar{X})(Y_i - \bar{Y})}{\sqrt{\sum (X_i - \bar{X})^2} \sqrt{\sum (Y_i - \bar{Y})^2}}$$
+                </div>
+                <ul class="mt-4 space-y-2 text-sm text-gray-600 dark:text-gray-300 list-disc list-inside">
+                    <li>$X_i, Y_i$：每一个样本的具体数值</li>
+                    <li>$\bar{X}, \bar{Y}$：变量 $X$ 和 $Y$ 的平均值</li>
+                </ul>
+            </div>
+
+            <!-- 注意事项卡片 -->
+            <div class="bg-white dark:bg-gray-800 rounded-2xl shadow-md p-6 transition-colors duration-300">
+                <h3 class="text-xl font-semibold mb-4 flex items-center">
+                    <i data-lucide="alert-circle" class="w-5 h-5 mr-2 text-brand-500"></i>
+                    使用注意事项
+                </h3>
+                <div class="space-y-4 text-sm text-gray-600 dark:text-gray-300">
+                    <div class="flex items-start">
+                        <i data-lucide="check-circle-2" class="w-5 h-5 mr-2 text-green-500 shrink-0 mt-0.5"></i>
+                        <p><strong>必须是线性关系：</strong> 它只能检测直线关系。如果数据呈 U 型曲线，虽然有联系，但 $r$ 可能接近于 0。</p>
+                    </div>
+                    <div class="flex items-start">
+                        <i data-lucide="check-circle-2" class="w-5 h-5 mr-2 text-green-500 shrink-0 mt-0.5"></i>
+                        <p><strong>只适用于连续数据：</strong> 比如身高、分数、时间。如果是等级（比如第一名、第二名），需要用斯皮尔曼相关。</p>
+                    </div>
+                    <div class="flex items-start">
+                        <i data-lucide="alert-triangle" class="w-5 h-5 mr-2 text-yellow-500 shrink-0 mt-0.5"></i>
+                        <p><strong>警惕极端值（离群点）：</strong> 一两个极其异常的数据点可能会大幅拉高或降低相关系数的结果，分析时最好结合散点图一起看。</p>
+                    </div>
+                    <div class="flex items-start">
+                        <i data-lucide="info" class="w-5 h-5 mr-2 text-blue-500 shrink-0 mt-0.5"></i>
+                        <p><strong>相关不等于因果：</strong> 即使 $r = 0.9$，也只能说明它们一起变化，不能证明是 A 导致了 B。</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+    </main>
+
+    <script>
+        // 初始化图标
+        lucide.createIcons();
+
+        // --- 暗黑模式切换逻辑 ---
+        const themeToggleBtn = document.getElementById('theme-toggle');
+        const themeIcon = document.getElementById('theme-icon');
+        const htmlElement = document.documentElement;
+
+        // 检查本地存储或系统偏好
+        if (localStorage.theme === 'dark' || (!('theme' in localStorage) && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
+            htmlElement.classList.add('dark');
+            themeIcon.setAttribute('data-lucide', 'sun');
+        } else {
+            htmlElement.classList.remove('dark');
+            themeIcon.setAttribute('data-lucide', 'moon');
+        }
+        lucide.createIcons();
+
+        // 切换事件
+        themeToggleBtn.addEventListener('click', () => {
+            htmlElement.classList.toggle('dark');
+            const isDark = htmlElement.classList.contains('dark');
+            
+            // 更新图标
+            themeIcon.setAttribute('data-lucide', isDark ? 'sun' : 'moon');
+            lucide.createIcons();
+            
+            // 保存偏好
+            localStorage.theme = isDark ? 'dark' : 'light';
+
+            // 更新图表颜色以适应主题
+            updateChartTheme(isDark);
+        });
+
+        // --- 生成相关数据的数学逻辑 ---
+        // 使用 Box-Muller 变换生成标准正态分布的随机数
+        function randomNormal() {
+            let u = 0, v = 0;
+            while(u === 0) u = Math.random(); // [0,1) -> (0,1)
+            while(v === 0) v = Math.random();
+            return Math.sqrt(-2.0 * Math.log(u)) * Math.cos(2.0 * Math.PI * v);
+        }
+
+        // 生成具有指定皮尔逊相关系数 r 的二维数据点
+        function generateCorrelatedData(r, numPoints = 150) {
+            let data = [];
+            for (let i = 0; i < numPoints; i++) {
+                let x = randomNormal();
+                let y = randomNormal();
+                // 核心公式：将独立的 y 与 x 进行混合以达到指定的 r
+                let correlatedY = r * x + Math.sqrt(1 - r * r) * y;
+                data.push({ x: x, y: correlatedY });
+            }
+            return data;
+        }
+
+        // --- Chart.js 绘图逻辑 ---
+        const ctx = document.getElementById('scatterChart').getContext('2d');
+        const isCurrentlyDark = htmlElement.classList.contains('dark');
+        
+        // 动态获取颜色配置
+        const getChartColors = (isDark) => ({
+            gridColor: isDark ? 'rgba(255, 255, 255, 0.1)' : 'rgba(0, 0, 0, 0.1)',
+            textColor: isDark ? '#9ca3af' : '#4b5563',
+            pointColor: isDark ? 'rgba(59, 130, 246, 0.8)' : 'rgba(37, 99, 235, 0.6)'
+        });
+
+        let currentColors = getChartColors(isCurrentlyDark);
+
+        const scatterChart = new Chart(ctx, {
+            type: 'scatter',
+            data: {
+                datasets: [{
+                    label: '数据样本',
+                    data: generateCorrelatedData(0),
+                    backgroundColor: currentColors.pointColor,
+                    borderColor: 'transparent',
+                    pointRadius: 4,
+                    pointHoverRadius: 6
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                animation: {
+                    duration: 400, // 数据更新时的动画时长
+                    easing: 'easeOutQuart'
+                },
+                plugins: {
+                    legend: { display: false },
+                    tooltip: { enabled: false }
+                },
+                scales: {
+                    x: {
+                        grid: { color: currentColors.gridColor },
+                        ticks: { color: currentColors.textColor, display: false }, // 隐藏具体数值，突出趋势
+                        min: -4, max: 4
+                    },
+                    y: {
+                        grid: { color: currentColors.gridColor },
+                        ticks: { color: currentColors.textColor, display: false },
+                        min: -4, max: 4
+                    }
+                }
+            }
+        });
+
+        // 切换主题时更新图表颜色
+        function updateChartTheme(isDark) {
+            const colors = getChartColors(isDark);
+            scatterChart.data.datasets[0].backgroundColor = colors.pointColor;
+            scatterChart.options.scales.x.grid.color = colors.gridColor;
+            scatterChart.options.scales.y.grid.color = colors.gridColor;
+            scatterChart.update();
+        }
+
+        // --- 交互逻辑 (滑动条控制) ---
+        const rSlider = document.getElementById('r-slider');
+        const rValueDisplay = document.getElementById('r-value');
+        const interpretationText = document.getElementById('interpretation');
+        const interpretationDesc = document.getElementById('interpretation-desc');
+
+        rSlider.addEventListener('input', (e) => {
+            const r = parseFloat(e.target.value);
+            
+            // 1. 更新数值显示
+            rValueDisplay.textContent = r.toFixed(2);
+            if(r > 0) rValueDisplay.className = "text-lg font-bold text-green-500";
+            else if(r < 0) rValueDisplay.className = "text-lg font-bold text-red-500";
+            else rValueDisplay.className = "text-lg font-bold text-gray-500";
+
+            // 2. 更新文字解读
+            let title = "";
+            let desc = "";
+            const absR = Math.abs(r);
+
+            if (r === 1) { title = "完全正相关"; desc = "所有点完美落在一条直线上，X 增加，Y 必然成比例增加。"; }
+            else if (r === -1) { title = "完全负相关"; desc = "所有点完美落在一条直线上，X 增加，Y 必然成比例减少。"; }
+            else if (absR >= 0.8) { 
+                title = r > 0 ? "强正相关" : "强负相关"; 
+                desc = r > 0 ? "数据点紧密围绕着一条上升的直线。X 越大，Y 通常也越大。" : "数据点紧密围绕着一条下降的直线。X 越大，Y 通常越小。";
+            }
+            else if (absR >= 0.5) { 
+                title = r > 0 ? "中等正相关" : "中等负相关"; 
+                desc = r > 0 ? "能看出大致的上升趋势，但点有些分散。" : "能看出大致的下降趋势，但点有些分散。";
+            }
+            else if (absR > 0) { 
+                title = r > 0 ? "弱正相关" : "弱负相关"; 
+                desc = r > 0 ? "上升趋势很不明显，几乎快变成一团散沙了。" : "下降趋势很不明显，数据散布比较随机。";
+            }
+            else { 
+                title = "零相关 (无线性关系)"; 
+                desc = "两个变量之间没有直线的关联，像一团随机的云。"; 
+            }
+
+            interpretationText.textContent = title;
+            interpretationDesc.textContent = desc;
+            
+            // 设置文字颜色
+            if(r > 0) interpretationText.className = "font-semibold text-lg text-green-600 dark:text-green-400";
+            else if(r < 0) interpretationText.className = "font-semibold text-lg text-red-600 dark:text-red-400";
+            else interpretationText.className = "font-semibold text-lg text-gray-600 dark:text-gray-400";
+
+            // 3. 重新生成数据并更新图表
+            const newData = generateCorrelatedData(r);
+            scatterChart.data.datasets[0].data = newData;
+            scatterChart.update();
+        });
+
+    </script>
+</body>
+</html>
